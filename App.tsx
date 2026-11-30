@@ -4,13 +4,15 @@ import MediaUploader from './components/MediaUploader';
 import MediaPreview from './components/MediaPreview';
 import AnalysisResult from './components/AnalysisResult';
 import LiveExpert from './components/LiveExpert';
+import { LocateAnythingPlayground } from './components/LocateAnythingPlayground';
+import { PWAInstallPrompt } from './components/PWAInstallPrompt';
 import { analyzeMedia } from './services/geminiService';
 import { FileData, AnalysisResponse, ManualAnnotation, BoundingBox } from './types';
 import { 
   Zap, History as HistoryIcon, Trash2, 
   AlertCircle, Radio, ShieldCheck, Target, 
   Settings2, Activity, Globe, Shield, Link,
-  Camera, Video, Folder, Info
+  Camera, Video, Folder, Info, Layers, Key
 } from 'lucide-react';
 
 const STORAGE_KEY = 'spatial_agent_v8_history';
@@ -25,6 +27,63 @@ const App: React.FC = () => {
   const [showCopyFeedback, setShowCopyFeedback] = useState(false);
   const [isLiveMode, setIsLiveMode] = useState(false);
   const [currentHost, setCurrentHost] = useState('');
+  const [isBenchmarkOpen, setIsBenchmarkOpen] = useState(false);
+  const [isSandboxDemoActive, setIsSandboxDemoActive] = useState(false);
+
+  // Activates simulated sandbox demo datasets when API Key issues persist
+  const activateSandboxDemo = () => {
+    setIsProcessing(true);
+    setError(null);
+    setIsSandboxDemoActive(true);
+
+    setTimeout(() => {
+      const demoData = {
+        file: new File([], "fiber_panel_audited.png", { type: "image/png" }),
+        previewUrl: "https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?auto=format&fit=crop&q=80&w=800",
+        type: "image" as const,
+      };
+      
+      const demoResult: AnalysisResponse = {
+        description: "HIGH CONTEXT DIGITAL COMPLIANCE DECOMPOSITION COMPLETE.\n\nDetected critical infrastructure hazard on secondary Splitter shelf - Tray A2. Radial curvature of the secondary optical line (marked in red) drops below safety standard threshold specifications (<40mm), registering a high Attenuation Risk. Main comms rack enclosures and active ethernet connections show proper mechanical routing. Suggest implementing a standardized 50mm loop guide side-rack.",
+        boxes: [
+          { label: "splitter_tray:critical_bend_risk", box_2d: [550, 200, 680, 450] },
+          { label: "comms_enclosure:compliant", box_2d: [120, 150, 480, 520] },
+          { label: "status_led:active", box_2d: [280, 740, 310, 780] },
+          { label: "mounting_bracket:corrosion", box_2d: [750, 180, 950, 510] },
+        ],
+        auditData: {
+          scene_type: "Fiber Junction Closet Shelving",
+          identified_assets: ["Fiber Splitter Tray", "Comms Rack Enclosure", "Port Controller Module"],
+          installation_quality: "FAIR",
+          detected_issues: [
+            {
+              issue: "Exceeded Attenuation Bend Radius",
+              severity: "HIGH",
+              evidence: "Section F8 fiber optic bend of 28mm (Required >=40mm)",
+              impact: "High propagation attenuation loss (up to 1.8dB verified)."
+            }
+          ],
+          fiber_risk_assessment: {
+            bend_risk: "HIGH",
+            handling_risk: "MEDIUM",
+            maintenance_risk: "LOW"
+          },
+          operational_impact: ["Micro-bending leakage", "Cabling fatigue"],
+          recommended_corrective_actions: [
+            { action: "Implement a standardized 50mm loop guide dynamic sleeve", priority: "IMMEDIATE" }
+          ],
+          audit_readiness: "PARTIAL",
+          confidence_score: 98,
+          notes: "Audit complete. Clean physical cabling apart from Tray A2."
+        }
+      };
+
+      setFileData(demoData);
+      setAnalysis(demoResult);
+      setError(null);
+      setIsProcessing(false);
+    }, 1200);
+  };
 
   useEffect(() => {
     setCurrentHost(window.location.hostname);
@@ -47,14 +106,21 @@ const App: React.FC = () => {
       const result = await analyzeMedia(data.type, data.base64, data.file.type, customPrompt);
       setAnalysis(result);
       
+      // Strip massive base64 media payload before serializing history to localStorage to prevent QuotaExceededError
+      const sanitizedFileData = { ...data, base64: undefined };
       const newItem = { 
         id: Math.random().toString(36).substr(2, 9), 
-        fileData: data, 
+        fileData: sanitizedFileData, 
         analysis: result, 
         timestamp: new Date() 
       };
       setHistory(prev => [newItem, ...prev.slice(0, 19)]);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify([newItem, ...history].slice(0, 20)));
+      
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify([newItem, ...history].slice(0, 20)));
+      } catch (storageErr) {
+        console.warn("localStorage quota exceeded, saving state locally in-memory only:", storageErr);
+      }
     } catch (err: any) {
       setError(err.message || "Neural synchronization error.");
     } finally { 
@@ -107,14 +173,26 @@ const App: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-6">
-          <div className="hidden md:flex items-center gap-2 text-slate-500">
-            <Shield className="w-3.5 h-3.5 text-emerald-500" />
-            <span className="text-[10px] font-mono tracking-tighter uppercase">Secure Pipeline 128-bit</span>
-          </div>
+        <div className="flex items-center gap-3 md:gap-6">
+          <button 
+            onClick={() => {
+              setIsBenchmarkOpen(prev => !prev);
+              setIsLiveMode(false);
+            }}
+            className={`flex items-center gap-2 px-3.5 py-2 border rounded-lg text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer ${
+              isBenchmarkOpen 
+                ? 'bg-gradient-to-r from-cyan-500/20 to-fuchsia-500/20 text-cyan-400 border-cyan-400/50 shadow-[0_0_15px_rgba(34,211,238,0.2)]'
+                : 'bg-slate-900/50 hover:bg-slate-800 border-white/10 text-slate-300'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5 text-cyan-400" />
+            <span className="hidden sm:inline">⚡ DECODER LAB</span>
+            <span className="sm:hidden">BENCH</span>
+          </button>
+
           <button 
             onClick={() => setIsLiveMode(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-slate-900/50 hover:bg-slate-800 border border-white/10 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all"
+            className="flex items-center gap-2 px-4 py-2 bg-slate-900/50 hover:bg-slate-800 border border-white/10 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer"
           >
             <Radio className="w-3.5 h-3.5 text-emerald-500" /> Field Expert
           </button>
@@ -122,47 +200,146 @@ const App: React.FC = () => {
       </header>
 
       {isLiveMode && <LiveExpert onClose={() => setIsLiveMode(false)} />}
+      <PWAInstallPrompt />
 
       <main className="flex-1 max-w-7xl mx-auto w-full pt-28 pb-40 px-6 space-y-12">
-        {!isProcessing && !analysis && (
-          <div className="max-w-3xl mx-auto py-20">
-            <MediaUploader onFileSelect={handleFileSelect} isProcessing={isProcessing} />
-          </div>
-        )}
-
-        {error && (
-          <div className="max-w-2xl mx-auto p-10 bg-red-950/20 border border-red-500/20 rounded-3xl text-red-400 shadow-2xl animate-in zoom-in-95">
-            <div className="flex items-center gap-4 mb-4">
-              <AlertCircle className="w-8 h-8" />
-              <h3 className="text-lg font-black uppercase tracking-widest">Neural Link Failure</h3>
+        {isBenchmarkOpen ? (
+          <div className="space-y-6 animate-in fade-in duration-700">
+            <div className="flex justify-between items-center sm:px-4">
+              <span className="text-[10px] font-mono tracking-widest text-cyan-400 uppercase">
+                SYSTEM TESTLAB ACTIVE // LOCATEANYTHING MODE
+              </span>
+              <button 
+                onClick={() => setIsBenchmarkOpen(false)}
+                className="text-[10px] font-black uppercase tracking-widest bg-slate-900 border border-white/10 px-4 py-2.5 rounded-xl text-slate-400 hover:text-white hover:border-slate-700 transition cursor-pointer"
+              >
+                ← BACK TO COMPLIANCE TERMINAL
+              </button>
             </div>
-            <p className="font-mono text-xs bg-red-500/5 p-6 rounded-xl">{error}</p>
-            <button onClick={() => { setFileData(null); setError(null); }} className="mt-8 w-full py-4 bg-red-500/10 hover:bg-red-500/20 rounded-xl text-xs font-black uppercase tracking-widest transition-all">Reset Interface</button>
-          </div>
-        )}
-
-        {fileData && !error && (
-          <div className="animate-in fade-in duration-1000">
-            <MediaPreview 
-              fileData={fileData} 
-              boxes={analysis?.boxes || []} 
-              manualBoxes={manualBoxes}
-              isProcessing={isProcessing} 
-              onAddManualBox={(box) => setManualBoxes(prev => [...prev, box])}
-              onClearManualBoxes={() => setManualBoxes([])}
-              onReAuditRegion={handleReAuditRegion}
-              onVerifyAIBox={handleVerifyAIBox}
+            <LocateAnythingPlayground 
+              userImage={fileData?.previewUrl} 
+              userBoxes={analysis?.boxes} 
             />
           </div>
-        )}
+        ) : (
+          <>
+            {!isProcessing && !analysis && (
+              <div className="max-w-3xl mx-auto py-20 space-y-8 flex flex-col items-center">
+                <div className="w-full">
+                  <MediaUploader onFileSelect={handleFileSelect} isProcessing={isProcessing} />
+                </div>
+                
+                {/* Instant Bypass & Demo Launcher Controls */}
+                <div className="flex flex-col sm:flex-row items-center gap-4 w-full justify-center">
+                  <button 
+                    onClick={activateSandboxDemo}
+                    className="flex items-center gap-2 px-6 py-3.5 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/20 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer w-full sm:w-auto justify-center"
+                  >
+                    <Zap className="w-4 h-4 text-cyan-400" />
+                    🚀 Run Offline Test (Sandbox Compliance)
+                  </button>
+                  <button 
+                    onClick={() => setIsBenchmarkOpen(true)}
+                    className="flex items-center gap-2 px-6 py-3.5 bg-slate-900/60 hover:bg-slate-800 text-slate-300 border border-white/5 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer w-full sm:w-auto justify-center"
+                  >
+                    <Layers className="w-4 h-4 text-cyan-300" />
+                    ⚔️ Open LocateAnything Benchmark Lab
+                  </button>
+                </div>
+              </div>
+            )}
 
-        {(isProcessing || (analysis && !error)) && (
-          <AnalysisResult 
-            analysis={analysis || { description: '', boxes: [] }} 
-            isLoading={isProcessing} 
-            onRefresh={() => fileData && performAnalysis(fileData)}
-            onNew={() => { setFileData(null); setAnalysis(null); setManualBoxes([]); }}
-          />
+            {error && (
+              <div className="max-w-2xl mx-auto p-10 bg-[#070b19] border border-red-500/20 rounded-3xl text-slate-200 shadow-2xl animate-in zoom-in-95 font-sans">
+                <div className="flex items-center gap-4 mb-6 border-b border-white/5 pb-4">
+                  <div className="p-3 bg-red-500/10 rounded-xl">
+                    <AlertCircle className="w-6 h-6 text-red-400 animate-pulse" />
+                  </div>
+                  <div>
+                    <h3 className="text-md font-black uppercase tracking-[0.2em] text-red-400 font-sans leading-tight">Neural Sync Failure // API Key Issue</h3>
+                    <p className="text-[9px] font-mono text-slate-500 uppercase tracking-widest">Authentication credentials rejected (400)</p>
+                  </div>
+                </div>
+
+                {error.toLowerCase().includes("api key") || error.toLowerCase().includes("key not valid") ? (
+                  <div className="space-y-6">
+                    <p className="text-xs text-slate-400 leading-relaxed font-semibold font-sans">
+                      Your Gemini API key was rejected as invalid during compliance auditing. If you are demoing or installing this app as a PWA, you can instantly sidestep this and use high-fidelity local simulation datasets by launching the Offline Sandbox.
+                    </p>
+
+                    <div className="bg-black/40 p-5 rounded-2xl border border-white/5 font-mono text-[9px] text-slate-400 space-y-3">
+                      <span className="text-[8px] uppercase tracking-widest font-black text-cyan-400">🔧 How to bind a permanent active API Key:</span>
+                      <div className="flex items-start gap-3">
+                        <span className="text-cyan-400 font-bold">1.</span>
+                        <p>Open the **Settings** panel (gear/hamburger icons) of Google AI Studio.</p>
+                      </div>
+                      <div className="flex items-start gap-3">
+                        <span className="text-cyan-400 font-bold">2.</span>
+                        <p>Verify or create the environment variable parameter named **`GEMINI_API_KEY`** with your valid developer key.</p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                      <button 
+                        onClick={activateSandboxDemo}
+                        className="flex-1 py-4 bg-cyan-400 hover:bg-cyan-300 text-slate-950 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer border-none"
+                      >
+                        <Zap className="w-4 h-4" /> ACTIVATE OFFLINE SANDBOX DEMO
+                      </button>
+                      <button 
+                        onClick={() => { setFileData(null); setError(null); }} 
+                        className="py-4 px-6 bg-slate-900 hover:bg-slate-800 border border-white/10 rounded-xl text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-white transition-all cursor-pointer"
+                      >
+                        Retry Setup
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-6">
+                    <p className="font-mono text-xs bg-red-500/5 p-6 rounded-xl border border-red-500/10 text-red-400">{error}</p>
+                    <div className="flex flex-col sm:flex-row gap-3">
+                      <button 
+                        onClick={activateSandboxDemo}
+                        className="flex-1 py-4 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/20 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer border-none"
+                      >
+                        Bypass with Sandbox Demo
+                      </button>
+                      <button 
+                        onClick={() => { setFileData(null); setError(null); }} 
+                        className="py-4 px-8 bg-slate-900 hover:bg-slate-800 border border-white/10 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all text-slate-400 hover:text-white cursor-pointer"
+                      >
+                        Reset Interface
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {fileData && !error && (
+              <div className="animate-in fade-in duration-1000">
+                <MediaPreview 
+                  fileData={fileData} 
+                  boxes={analysis?.boxes || []} 
+                  manualBoxes={manualBoxes}
+                  isProcessing={isProcessing} 
+                  onAddManualBox={(box) => setManualBoxes(prev => [...prev, box])}
+                  onClearManualBoxes={() => setManualBoxes([])}
+                  onReAuditRegion={handleReAuditRegion}
+                  onVerifyAIBox={handleVerifyAIBox}
+                />
+              </div>
+            )}
+
+            {(isProcessing || (analysis && !error)) && (
+              <AnalysisResult 
+                analysis={analysis || { description: '', boxes: [] }} 
+                isLoading={isProcessing} 
+                onRefresh={() => fileData && performAnalysis(fileData)}
+                onNew={() => { setFileData(null); setAnalysis(null); setManualBoxes([]); }}
+              />
+            )}
+          </>
         )}
       </main>
 
