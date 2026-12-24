@@ -153,6 +153,72 @@ async function startServer() {
     }
   });
 
+  // Optional Python CV service; Gemini Vision remains the primary engine.
+  const spatialServiceUrl = (process.env.SPATIAL_SERVICE_URL || "").replace(/\\/$/, "");
+  const spatialServiceKey = process.env.SPATIAL_SERVICE_API_KEY || "";
+  const callSpatialService = async (route: string, body?: unknown) => {
+    if (!spatialServiceUrl) throw new Error("Optional Python spatial service is not configured.");
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 120_000);
+    try {
+      const response = await fetch(`${spatialServiceUrl}${route}`, {
+        method: body === undefined ? "GET" : "POST",
+        headers: {
+          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+          ...(spatialServiceKey ? { "X-API-Key": spatialServiceKey } : {})
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: controller.signal
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error((data as any).detail || `Spatial service returned ${response.status}`);
+      return data;
+    } finally { clearTimeout(timeout); }
+  };
+
+  app.get("/api/vision-status", async (_req, res) => {
+    const status: any = {
+      geminiVision: { active: true, role: "Primary multimodal analysis and fallback" },
+      externalPythonService: { configured: Boolean(spatialServiceUrl), reachable: false },
+      models: {
+        depthAnythingV2Small: { configured: false, status: "Not configured" },
+        groundingDINO: { configured: false, status: "Not configured" },
+        sam2: { configured: false, status: "Not configured" }
+      }
+    };
+    if (spatialServiceUrl) {
+      try {
+        const health: any = await callSpatialService("/health");
+        status.externalPythonService.reachable = true;
+        status.models.depthAnythingV2Small = { configured: true, loaded: !!health.models?.depth_anything_v2_small?.loaded, status: "Available (lazy-loaded)" };
+        status.models.groundingDINO = { configured: true, loaded: !!health.models?.grounding_dino?.loaded, status: "Available (lazy-loaded)" };
+        status.models.sam2 = { configured: !!health.models?.sam2?.configured, loaded: !!health.models?.sam2?.loaded, status: health.models?.sam2?.configured ? "Enabled" : "Disabled (optional)" };
+        status.device = health.device;
+        status.measurementNote = health.measurement_note;
+      } catch (error: any) { status.externalPythonService.error = error.message || "Health check failed"; }
+    }
+    res.json(status);
+  });
+
+  app.post("/api/depth-estimation", async (req, res) => {
+    try {
+      if (!req.body?.image_base64) return res.status(400).json({ error: "image_base64 is required." });
+      res.json(await callSpatialService("/depth-estimation", req.body));
+    } catch (error: any) { res.status(503).json({ error: error.message || "Depth estimation unavailable." }); }
+  });
+  app.post("/api/detect-objects", async (req, res) => {
+    try {
+      if (!req.body?.image_base64) return res.status(400).json({ error: "image_base64 is required." });
+      res.json(await callSpatialService("/detect", req.body));
+    } catch (error: any) { res.status(503).json({ error: error.message || "Object detection unavailable." }); }
+  });
+  app.post("/api/segment-objects", async (req, res) => {
+    try {
+      if (!req.body?.image_base64 || !Array.isArray(req.body?.boxes)) return res.status(400).json({ error: "image_base64 and boxes are required." });
+      res.json(await callSpatialService("/segment", req.body));
+    } catch (error: any) { res.status(503).json({ error: error.message || "Segmentation unavailable." }); }
+  });
+
   // Vite middleware in Development style, static server in Production
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
